@@ -1,102 +1,92 @@
-﻿using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Muryotaisu
 {
     public class MuryotaisuController : MonoBehaviour
     {
         private Animator animator;
+        private CharacterController controller;
+        private AudioSource audioSource;
+        private Camera cam;
+        private Vector3 moveDirection = Vector3.zero;
 
-        public float speed = 2; // Walking speed
-        public float runSpeed = 5; // Running speed
-        public KeyCode runKey = KeyCode.LeftShift; // Tecla para correr
-        public bool hasRunAnimation = true; // Desactívalo si no tienes el parámetro "runFlag" en el Animator
+        [Header("Movimiento")]
+        public float speed = 3;
+        public float runSpeed = 6;
+        public KeyCode runKey = KeyCode.LeftShift;
+        public bool hasRunAnimation = true;
+        public float rotationSpeed = 720f;
+        public float distanciaParada = 0.3f;
 
-        public float jumpSpeed = 2; // Jump speed
-        public float gravity = 1; // gravity
-
-        public float rotationSpeed = 720f; // Grados por segundo con los que el personaje gira hacia donde camina
-
-        public float startKocchi = 2; // Distance to camera for Kocchiflag firing <●><●>
-
-        public bool isFirstPerson; // Lo controla FirstPersonToggle
+        [Header("Salto")]
+        public float jumpSpeed = 5;
+        public float gravity = 12;
 
         [Header("Sonido")]
         public AudioClip sonidoSalto;
         public float volumenSalto = 1f;
-        private AudioSource audioSource;
 
-        float second; // Time Measurement
+        [Header("Seleccion")]
+        public bool seleccionado = true;
 
-        private CharacterController controller;
-        private Vector3 moveDirection = Vector3.zero;
-        private Transform cam;
+        public bool isFirstPerson; // se deja por compatibilidad, ya no se usa
 
-        // Start is called before the first frame update
+        float second;
+        Vector3 destino;
+        bool hayDestino;
+        Vector2 inicioDrag;
+        bool arrastrando;
+
         void Start()
         {
             animator = GetComponent<Animator>();
             controller = GetComponent<CharacterController>();
             audioSource = GetComponent<AudioSource>();
-            cam = Camera.main.transform;
+            cam = Camera.main;
         }
 
-        // Update is called once per frame
         void Update()
         {
-            // Por si la cámara se creó/cambió después del Start
-            if (cam == null && Camera.main != null) cam = Camera.main.transform;
+            if (cam == null) cam = Camera.main;
+            if (cam == null) return;
 
-            // Smile
             animator.SetBool("smileFlag", Input.GetKey("q"));
+            animator.SetBool("kocchiFlag", false);
 
-            // Kocchiminna <●><●>
-            float dist = Vector3.Distance(transform.position, cam.position);
-            animator.SetBool("kocchiFlag", dist < startKocchi);
+            ManejarSeleccion();
+            ManejarClicDerecho();
 
-            // ---------- INPUT (relativo a la cámara) ----------
-            float h = Input.GetAxisRaw("Horizontal"); // A/D y flechas
-            float v = Input.GetAxisRaw("Vertical");   // W/S y flechas
-            Vector3 input = new Vector3(h, 0f, v);
-            bool hasInput = input.sqrMagnitude > 0.01f;
-            input.Normalize();
-
-            // ---------- CORRER ----------
-            bool isRunning = hasInput && Input.GetKey(runKey);
-            float currentSpeed = isRunning ? runSpeed : speed;
-
-            // Direcciones de la cámara aplanadas en el plano horizontal
-            Vector3 camForward = cam.forward;
-            camForward.y = 0f;
-            camForward.Normalize();
-            Vector3 camRight = cam.right;
-            camRight.y = 0f;
-            camRight.Normalize();
-
-            Vector3 desiredDir = camForward * input.z + camRight * input.x;
-
-            // ---------- ROTACIÓN + MOVIMIENTO HORIZONTAL ----------
+            // ---------- IR HACIA EL DESTINO ----------
             Vector3 horizontalMove = Vector3.zero;
-            if (hasInput && desiredDir.sqrMagnitude > 0.0001f)
-            {
-                // En primera persona el cuerpo gira con el mouse, no hacia donde camina
-                if (!isFirstPerson)
-                {
-                    Quaternion targetRot = Quaternion.LookRotation(desiredDir, Vector3.up);
-                    transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
-                }
+            bool hasInput = false;
 
-                horizontalMove = desiredDir.normalized * currentSpeed;
+            if (hayDestino)
+            {
+                Vector3 hacia = destino - transform.position;
+                hacia.y = 0f;
+
+                if (hacia.magnitude <= distanciaParada)
+                {
+                    hayDestino = false;
+                }
+                else
+                {
+                    hasInput = true;
+                    Vector3 dir = hacia.normalized;
+                    Quaternion rot = Quaternion.LookRotation(dir, Vector3.up);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, rot, rotationSpeed * Time.deltaTime);
+
+                    bool corriendo = Input.GetKey(runKey);
+                    horizontalMove = dir * (corriendo ? runSpeed : speed);
+                }
             }
+
+            bool isRunning = hasInput && Input.GetKey(runKey);
 
             // ---------- SUELO / ANIMACIONES / SALTO ----------
             if (controller.isGrounded)
             {
-                // Evita que la gravedad se acumule mientras está en el piso
                 if (moveDirection.y < 0f) moveDirection.y = -1f;
-
-                // Switching idle motions
                 second += Time.deltaTime;
 
                 if (Input.GetKeyDown("space"))
@@ -106,7 +96,6 @@ namespace Muryotaisu
                     animator.SetBool("idleFlag", false);
                     moveDirection.y = jumpSpeed;
 
-                    // Sonido de salto
                     if (audioSource != null && sonidoSalto != null)
                         audioSource.PlayOneShot(sonidoSalto, volumenSalto);
                 }
@@ -133,17 +122,92 @@ namespace Muryotaisu
                 }
             }
 
-            // Animación de correr (solo en el suelo)
             if (hasRunAnimation)
                 animator.SetBool("runFlag", isRunning && controller.isGrounded);
 
             // ---------- GRAVEDAD + MOVER ----------
             moveDirection.y -= gravity * Time.deltaTime;
-
             Vector3 finalMove = horizontalMove;
             finalMove.y = moveDirection.y;
             controller.Move(finalMove * Time.deltaTime);
         }
-    }
 
+        // Clic izquierdo: seleccionar (clic encima o recuadro)
+        void ManejarSeleccion()
+        {
+            if (Input.GetMouseButtonDown(0))
+            {
+                inicioDrag = Input.mousePosition;
+                arrastrando = true;
+            }
+
+            if (Input.GetMouseButtonUp(0) && arrastrando)
+            {
+                arrastrando = false;
+                Vector2 fin = Input.mousePosition;
+
+                if ((fin - inicioDrag).magnitude < 8f)
+                {
+                    Ray r = cam.ScreenPointToRay(fin);
+                    seleccionado = Physics.Raycast(r, out RaycastHit h, 500f)
+                        && (h.transform == transform || h.transform.IsChildOf(transform));
+                }
+                else
+                {
+                    Rect caja = new Rect(
+                        Mathf.Min(inicioDrag.x, fin.x), Mathf.Min(inicioDrag.y, fin.y),
+                        Mathf.Abs(inicioDrag.x - fin.x), Mathf.Abs(inicioDrag.y - fin.y));
+                    Vector3 sp = cam.WorldToScreenPoint(transform.position + Vector3.up);
+                    seleccionado = sp.z > 0 && caja.Contains(new Vector2(sp.x, sp.y));
+                }
+            }
+        }
+
+        // Clic derecho: caminar hasta ahi
+        void ManejarClicDerecho()
+        {
+            if (!seleccionado || !Input.GetMouseButtonDown(1)) return;
+
+            Ray r = cam.ScreenPointToRay(Input.mousePosition);
+            if (Physics.Raycast(r, out RaycastHit hit, 500f))
+            {
+                destino = hit.point;
+                hayDestino = true;
+            }
+        }
+
+        // Recuadro verde y marca de seleccion
+        void OnGUI()
+        {
+            if (arrastrando && Event.current != null)
+            {
+                Vector2 a = inicioDrag;
+                Vector2 b = Input.mousePosition;
+                Rect r = new Rect(Mathf.Min(a.x, b.x), Screen.height - Mathf.Max(a.y, b.y),
+                                  Mathf.Abs(a.x - b.x), Mathf.Abs(a.y - b.y));
+                DibujarBorde(r, new Color(0.2f, 1f, 0.2f, 1f), 2f);
+            }
+
+            if (seleccionado && cam != null)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(transform.position);
+                if (sp.z > 0)
+                {
+                    GUI.color = new Color(0.2f, 1f, 0.2f, 1f);
+                    GUI.DrawTexture(new Rect(sp.x - 30, Screen.height - sp.y - 3, 60, 6), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                }
+            }
+        }
+
+        void DibujarBorde(Rect r, Color c, float g)
+        {
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, g), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - g, r.width, g), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.x, r.y, g, r.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.xMax - g, r.y, g, r.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+    }
 }
