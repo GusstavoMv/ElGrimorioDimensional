@@ -6,8 +6,8 @@ namespace Muryotaisu
     public class FirstPersonToggle : MonoBehaviour
     {
         [Header("Referencias")]
-        public MuryotaisuController controller;   // Tu controlador del personaje
-        public CinemachineCamera fpCamera;        // Cámara de primera persona (hija del personaje, a la altura de los ojos)
+        public MuryotaisuController controller;
+        public CinemachineCamera fpCamera;
 
         [Header("Ajustes")]
         public KeyCode toggleKey = KeyCode.V;
@@ -32,13 +32,11 @@ namespace Muryotaisu
             if (Input.GetKeyDown(toggleKey))
                 SetFirstPerson(!isFirstPerson);
 
-            if (!isFirstPerson) return;
+            if (!isFirstPerson || fpCamera == null) return;
 
-            // Girar el cuerpo con el mouse (izquierda/derecha)
             float mouseX = Input.GetAxis("Mouse X") * sensitivity;
             transform.Rotate(0f, mouseX, 0f);
 
-            // Mirar arriba/abajo solo con la cámara
             float mouseY = Input.GetAxis("Mouse Y") * sensitivity;
             pitch = Mathf.Clamp(pitch - mouseY, minPitch, maxPitch);
             fpCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
@@ -47,17 +45,18 @@ namespace Muryotaisu
         void SetFirstPerson(bool value)
         {
             isFirstPerson = value;
-            controller.isFirstPerson = value;
-            fpCamera.gameObject.SetActive(value);
+            if (controller != null) controller.isFirstPerson = value;
+            if (fpCamera != null) fpCamera.gameObject.SetActive(value);
             pitch = 0f;
 
-            if (hideBodyInFirstPerson)
+            if (hideBodyInFirstPerson && renderers != null)
             {
-                // Oculta el cuerpo pero conserva su sombra
                 var mode = value ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly
                                  : UnityEngine.Rendering.ShadowCastingMode.On;
                 foreach (var r in renderers)
-                    r.shadowCastingMode = mode;
+                {
+                    if (r != null) r.shadowCastingMode = mode;
+                }
             }
         }
     }

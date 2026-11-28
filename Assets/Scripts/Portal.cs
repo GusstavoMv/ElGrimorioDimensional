@@ -46,4 +46,4 @@ public class Portal : MonoBehaviour
         Gizmos.color = Color.cyan;
         Gizmos.DrawWireSphere(transform.position, radioActivacion);
     }
-}
+}   

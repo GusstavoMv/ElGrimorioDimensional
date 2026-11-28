@@ -20,25 +20,42 @@ public class AlienScript : MonoBehaviour
     public float radioPatrulla = 15f;
     public float tiempoEspera = 2f;
 
+    [Header("Optimizacion")]
+    public float distanciaActivacion = 60f;   // mas lejos que esto, el alien "duerme"
+    public float intervaloRevision = 0.25f;   // cada cuanto revisa la distancia (seg)
+
     [Header("Vida")]
     public int vida = 3;
 
-    Vector3 puntoInicial;
-    Vector3 destino;
-    float esperaActual;
-    float proximoAtaque;
-    bool muerto;
+    static readonly int AttackHash = Animator.StringToHash("Attack");
+    static readonly int DieHash = Animator.StringToHash("Die");
+
+    Transform miTransform;
+    GameManager gm;
+    Vector3 puntoInicial, destino;
+    float esperaActual, proximoAtaque, proximaRevision;
+    float sqrDeteccion, sqrAtaque, sqrActivacion;
+    bool muerto, dormido;
 
     void Start()
     {
-        puntoInicial = transform.position;
-        if (animator == null) animator = GetComponentInChildren<Animator>();
+        miTransform = transform;
+        gm = GameManager.Instance;
+        puntoInicial = miTransform.position;
 
+        sqrDeteccion = radioDeteccion * radioDeteccion;
+        sqrAtaque = distanciaAtaque * distanciaAtaque;
+        sqrActivacion = distanciaActivacion * distanciaActivacion;
+
+        if (animator == null) animator = GetComponentInChildren<Animator>();
         if (jugador == null)
         {
             GameObject p = GameObject.FindGameObjectWithTag("Player");
             if (p != null) jugador = p.transform;
         }
+
+        // Reparte las revisiones para que no coincidan todos en el mismo frame
+        proximaRevision = Time.time + Random.value * intervaloRevision;
         ElegirDestino();
     }
 
@@ -46,71 +63,68 @@ public class AlienScript : MonoBehaviour
     {
         if (muerto || jugador == null) return;
 
-        float distancia = Vector3.Distance(transform.position, jugador.position);
+        Vector3 d = jugador.position - miTransform.position;
+        d.y = 0;
+        float sqr = d.sqrMagnitude;
 
-        if (distancia <= distanciaAtaque)
+        // Revisa cada cierto tiempo si esta demasiado lejos
+        if (Time.time >= proximaRevision)
         {
-            Atacar();
+            proximaRevision = Time.time + intervaloRevision;
+            bool lejos = sqr > sqrActivacion;
+            if (lejos != dormido)
+            {
+                dormido = lejos;
+                animator.enabled = !dormido;   // apaga la animacion lejos
+            }
         }
-        else if (distancia <= radioDeteccion)
-        {
-            Mover(jugador.position, velocidadPersecucion);
-        }
-        else
-        {
-            Patrullar();
-        }
+
+        if (dormido) return;
+
+        if (sqr <= sqrAtaque) Atacar(d);
+        else if (sqr <= sqrDeteccion) Mover(jugador.position, velocidadPersecucion);
+        else Patrullar();
     }
 
     void Patrullar()
     {
-        float d = Vector3.Distance(transform.position, destino);
-        if (d < 1f)
+        Vector3 d = destino - miTransform.position;
+        d.y = 0;
+        if (d.sqrMagnitude < 1f)
         {
             esperaActual += Time.deltaTime;
-            if (esperaActual >= tiempoEspera)
-            {
-                ElegirDestino();
-                esperaActual = 0;
-            }
+            if (esperaActual >= tiempoEspera) { ElegirDestino(); esperaActual = 0; }
         }
-        else
-        {
-            Mover(destino, velocidadPatrulla);
-        }
+        else Mover(destino, velocidadPatrulla);
     }
 
     void ElegirDestino()
     {
         Vector2 r = Random.insideUnitCircle * radioPatrulla;
-        destino = new Vector3(puntoInicial.x + r.x, transform.position.y, puntoInicial.z + r.y);
+        destino = new Vector3(puntoInicial.x + r.x, miTransform.position.y, puntoInicial.z + r.y);
     }
 
     void Mover(Vector3 objetivo, float velocidad)
     {
-        Vector3 dir = objetivo - transform.position;
+        Vector3 dir = objetivo - miTransform.position;
         dir.y = 0;
         if (dir.sqrMagnitude < 0.01f) return;
-
-        Quaternion rot = Quaternion.LookRotation(dir);
-        transform.rotation = Quaternion.Slerp(transform.rotation, rot, velocidadGiro * Time.deltaTime);
-        transform.position += transform.forward * velocidad * Time.deltaTime;
+        miTransform.rotation = Quaternion.Slerp(miTransform.rotation, Quaternion.LookRotation(dir), velocidadGiro * Time.deltaTime);
+        miTransform.position += miTransform.forward * velocidad * Time.deltaTime;
     }
 
-void Atacar()
-{
-    Vector3 dir = jugador.position - transform.position;
-    dir.y = 0;
-    if (dir.sqrMagnitude > 0.01f)
-        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), velocidadGiro * Time.deltaTime);
-
-    if (Time.time >= proximoAtaque)
+    void Atacar(Vector3 dir)
     {
-        proximoAtaque = Time.time + tiempoEntreAtaques;
-        animator.SetTrigger("Attack");
-        GameManager.Instance.PerderVida();
+        if (dir.sqrMagnitude > 0.01f)
+            miTransform.rotation = Quaternion.Slerp(miTransform.rotation, Quaternion.LookRotation(dir), velocidadGiro * Time.deltaTime);
+
+        if (Time.time >= proximoAtaque)
+        {
+            proximoAtaque = Time.time + tiempoEntreAtaques;
+            animator.SetTrigger(AttackHash);
+            gm.PerderVida();
+        }
     }
-}
 
     public void RecibirDano(int cantidad)
     {
@@ -122,10 +136,12 @@ void Atacar()
     void Morir()
     {
         muerto = true;
-        animator.SetTrigger("Die");
+        animator.enabled = true;
+        animator.SetTrigger(DieHash);
         Destroy(gameObject, 5f);
     }
 
+#if UNITY_EDITOR
     void OnDrawGizmosSelected()
     {
         Gizmos.color = Color.yellow;
@@ -133,4 +149,5 @@ void Atacar()
         Gizmos.color = Color.red;
         Gizmos.DrawWireSphere(transform.position, distanciaAtaque);
     }
+#endif
 }

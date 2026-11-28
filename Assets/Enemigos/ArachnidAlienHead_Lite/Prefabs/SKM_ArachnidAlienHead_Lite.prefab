@@ -334,7 +334,7 @@ MonoBehaviour:
   velocidadPersecucion: 3.5
   velocidadGiro: 5
   radioDeteccion: 10
-  distanciaAtaque: 2
+  distanciaAtaque: 1
   tiempoEntreAtaques: 1.5
   radioPatrulla: 15
   tiempoEspera: 2
