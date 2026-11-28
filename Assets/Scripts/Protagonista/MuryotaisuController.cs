@@ -164,34 +164,38 @@ namespace Muryotaisu
             if (idle != aIdle) { aIdle = idle; animator.SetBool(IdleHash, idle); }
         }
 
-        void ManejarSeleccion()
+void ManejarSeleccion()
+{
+    if (Input.GetMouseButtonDown(0))
+    {
+        inicioDrag = Input.mousePosition;
+        arrastrando = true;
+    }
+
+    if (Input.GetMouseButtonUp(0) && arrastrando)
+    {
+        arrastrando = false;
+        Vector2 fin = Input.mousePosition;
+
+        if ((fin - inicioDrag).sqrMagnitude < 64f)
         {
-            if (Input.GetMouseButtonDown(0))
-            {
-                inicioDrag = Input.mousePosition;
-                arrastrando = true;
-            }
-
-            if (Input.GetMouseButtonUp(0) && arrastrando)
-            {
-                arrastrando = false;
-                Vector2 fin = Input.mousePosition;
-
-                if ((fin - inicioDrag).sqrMagnitude < 64f)
-                {
-                    Ray r = cam.ScreenPointToRay(fin);
-                    seleccionado = Physics.Raycast(r, out RaycastHit h, 500f, ~0, QueryTriggerInteraction.Ignore)
-                        && (h.transform == miTransform || h.transform.IsChildOf(miTransform));
-                }
-                else
-                {
-                    Vector3 sp = cam.WorldToScreenPoint(miTransform.position + Vector3.up);
-                    seleccionado = sp.z > 0
-                        && sp.x >= Mathf.Min(inicioDrag.x, fin.x) && sp.x <= Mathf.Max(inicioDrag.x, fin.x)
-                        && sp.y >= Mathf.Min(inicioDrag.y, fin.y) && sp.y <= Mathf.Max(inicioDrag.y, fin.y);
-                }
-            }
+            Ray r = cam.ScreenPointToRay(fin);
+            RaycastHit h;
+            bool golpe = Physics.Raycast(r, out h, 500f, ~0, QueryTriggerInteraction.Ignore);
+            seleccionado = golpe && (h.transform == miTransform || h.transform.IsChildOf(miTransform));
         }
+        else
+        {
+            Vector3 sp = cam.WorldToScreenPoint(miTransform.position + Vector3.up);
+            float minX = Mathf.Min(inicioDrag.x, fin.x);
+            float maxX = Mathf.Max(inicioDrag.x, fin.x);
+            float minY = Mathf.Min(inicioDrag.y, fin.y);
+            float maxY = Mathf.Max(inicioDrag.y, fin.y);
+            bool dentro = sp.z > 0 && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+            seleccionado = dentro;
+        }
+    }
+}
 
         void ManejarClicDerecho()
         {
